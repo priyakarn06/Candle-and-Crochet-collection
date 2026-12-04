@@ -3,10 +3,13 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
+  Crown,
   Flame,
   Sparkles,
   MessageCircle,
+  Mail,
   Search,
+  X,
 } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import logoAsset from "../assets/logo.jpeg";
@@ -25,10 +28,24 @@ const STORE_CONFIG = {
     title: "Candles Collection",
     subtitle:
       "Small-batch sculpted & scented candles poured for warm, serene spaces.",
-    otherLabel: "Explore Crochet",
-    otherPath: "/crochet",
+    otherLabel: "Explore Saree",
+    otherPath: "/saree",
     Icon: Flame,
   },
+  saree: {
+    title: "Saree Collection",
+    subtitle:
+      "Graceful drapes & timeless weaves crafted for special moments.",
+    otherLabel: "Explore Crochet",
+    otherPath: "/crochet",
+    Icon: Crown,
+  },
+};
+
+const COLLECTION_LABELS = {
+  crochet: "Crochet",
+  candles: "Candles",
+  saree: "Saree",
 };
 
 export default function Storefront({ storeType = "candles" }) {
@@ -41,6 +58,7 @@ export default function Storefront({ storeType = "candles" }) {
   const [inStockOnly, setInStockOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [logoSrc, setLogoSrc] = useState(logoAsset);
+  const [lightboxItem, setLightboxItem] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -72,27 +90,61 @@ export default function Storefront({ storeType = "candles" }) {
     };
   }, [storeType]);
 
-  function buildWhatsAppUrl(item) {
-    const rawPhone = import.meta.env.VITE_WHATSAPP_NUMBER || "";
-    const cleanPhone = rawPhone.replace(/\D/g, "");
-    const formattedPrice = `₹${Number(item.price).toLocaleString("en-IN")}`;
-    const collectionName = storeType === "crochet" ? "Crochet" : "Candles";
+  useEffect(() => {
+    if (!lightboxItem) return;
 
-    const message = [
-      `Hi Kirei Collection! I'd like to place an order:`,
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setLightboxItem(null);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxItem]);
+
+  function buildOrderLines(item) {
+    const formattedPrice = `₹${Number(item.price).toLocaleString("en-IN")}`;
+    const collectionName = COLLECTION_LABELS[storeType] || storeType;
+
+    return [
+      "Hi Kirei Collection! I'd like to place an order:",
       `• Item: ${item.name}`,
       `• Collection: ${collectionName}`,
       `• Price: ${formattedPrice}`,
       item.details ? `• Details: ${item.details}` : null,
-      `Please let me know availability and payment details.`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+      "Please let me know availability and payment details.",
+    ].filter(Boolean);
+  }
 
-    const encodedText = encodeURIComponent(message);
+  function buildWhatsAppUrl(item) {
+    const rawPhone = import.meta.env.VITE_WHATSAPP_NUMBER || "";
+    const cleanPhone = rawPhone.replace(/\D/g, "");
+    const encodedText = encodeURIComponent(buildOrderLines(item).join("\n"));
+
     return cleanPhone
       ? `https://wa.me/${cleanPhone}?text=${encodedText}`
       : `https://wa.me/?text=${encodedText}`;
+  }
+
+  function buildGmailComposeUrl(item) {
+    const recipientEmail = (import.meta.env.VITE_ORDER_EMAIL || "").trim();
+    const collectionName = COLLECTION_LABELS[storeType] || storeType;
+    const subject = `Order Request: ${item.name} (${collectionName})`;
+    const body = buildOrderLines(item).join("\n");
+
+    const params = new URLSearchParams({
+      view: "cm",
+      fs: "1",
+      su: subject,
+      body,
+    });
+
+    if (recipientEmail) {
+      params.set("to", recipientEmail);
+    }
+
+    return `https://mail.google.com/mail/?${params.toString()}`;
   }
 
   const filteredProducts = products.filter((item) => {
@@ -235,15 +287,22 @@ export default function Storefront({ storeType = "candles" }) {
               >
                 <div className="relative aspect-[4/3] bg-[#F7E4E2] overflow-hidden">
                   {item.image_url ? (
-                    <img
-                      src={item.image_url}
-                      alt={item.name}
-                      className={`w-full h-full object-cover transition-transform duration-500 ${
-                        item.in_stock
-                          ? "group-hover:scale-105"
-                          : "grayscale opacity-75"
-                      }`}
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setLightboxItem(item)}
+                      aria-label={`View larger image of ${item.name}`}
+                      className="block w-full h-full cursor-zoom-in focus:outline-none"
+                    >
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        className={`w-full h-full object-cover transition-transform duration-500 ${
+                          item.in_stock
+                            ? "group-hover:scale-105"
+                            : "grayscale opacity-75"
+                        }`}
+                      />
+                    </button>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-xs text-[#5A4A4F]">
                       Handcrafted by Kirei
@@ -251,7 +310,7 @@ export default function Storefront({ storeType = "candles" }) {
                   )}
 
                   <span
-                    className={`absolute top-3 right-3 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide shadow-sm ${
+                    className={`pointer-events-none absolute top-3 right-3 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide shadow-sm ${
                       item.in_stock
                         ? "bg-[#FDF6F5]/95 text-[#2D2226] border border-[#C8A262]/70"
                         : "bg-[#2D2226]/90 text-[#FDF6F5]"
@@ -280,15 +339,27 @@ export default function Storefront({ storeType = "candles" }) {
                   </div>
 
                   {item.in_stock ? (
-                    <a
-                      href={buildWhatsAppUrl(item)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#B8335A] hover:bg-[#9E2448] text-[#FDF6F5] border border-[#C8A262]/50 text-xs uppercase tracking-wider font-semibold shadow-sm transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Order on WhatsApp</span>
-                    </a>
+                    <div className="flex flex-col gap-2">
+                      <a
+                        href={buildWhatsAppUrl(item)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#B8335A] hover:bg-[#9E2448] text-[#FDF6F5] border border-[#C8A262]/50 text-xs uppercase tracking-wider font-semibold shadow-sm transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Order on WhatsApp</span>
+                      </a>
+
+                      <a
+                        href={buildGmailComposeUrl(item)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#FDF6F5] hover:bg-[#F7E4E2] text-[#2D2226] border border-[#C8A262]/70 text-xs uppercase tracking-wider font-semibold transition-colors"
+                      >
+                        <Mail className="w-4 h-4 text-[#B8335A]" />
+                        <span>Order on Email</span>
+                      </a>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -304,6 +375,57 @@ export default function Storefront({ storeType = "candles" }) {
           </div>
         )}
       </main>
+
+      {/* Product Image Lightbox Modal */}
+      {lightboxItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxItem.name}
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-2xl w-full rounded-2xl bg-[#FDF6F5] border border-[#C8A262]/70 shadow-2xl overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxItem(null)}
+              aria-label="Close image preview"
+              className="absolute top-3 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-[#2D2226]/85 hover:bg-[#B8335A] text-[#FDF6F5] px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Close</span>
+            </button>
+
+            {lightboxItem.image_url && (
+              <img
+                src={lightboxItem.image_url}
+                alt={lightboxItem.name}
+                className="w-full max-h-[75vh] object-contain bg-[#2D2226]/5"
+              />
+            )}
+
+            <div className="p-4 flex items-center justify-between gap-4 border-t border-[#C8A262]/40">
+              <div>
+                <h3 className="font-bold text-base text-[#2D2226]">
+                  {lightboxItem.name}
+                </h3>
+                {lightboxItem.details && (
+                  <p className="text-xs text-[#5A4A4F] mt-0.5">
+                    {lightboxItem.details}
+                  </p>
+                )}
+              </div>
+
+              <span className="font-bold text-sm text-[#B8335A] shrink-0">
+                ₹{Number(lightboxItem.price).toLocaleString("en-IN")}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       <FeedbackSection storeType={storeType} />
 
